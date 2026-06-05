@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.0.0
+// @version      1.0.1
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -221,7 +221,7 @@
     function formatDate(date, sep){
         return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`.replace('T',sep);
     }
-    function formatBiliTime(date){ return formatDate(date,' ') }
+    function formatBiliTime(date){ return formatDate(date,' ').replace(/-/g,'/') }
     function formatLocalTime(date){ return formatDate(date,'T') }
     function getDefaultTime(){
         const d=new Date();
