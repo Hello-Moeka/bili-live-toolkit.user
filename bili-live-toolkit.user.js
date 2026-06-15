@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.0.1
+// @version      1.0.2
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -100,6 +100,7 @@
 
     //==================列表卡片标签==================
     const processed = new Set();
+    const retryMap = new Map();
     function addProcessed(rid){
         if(processed.size >= 500) processed.clear();
         processed.add(rid);
@@ -110,9 +111,13 @@
         let rid=getRoomIdFromUrl(a.href);
         if(!rid||processed.has(rid))return;
         if(card.querySelector(".anchor-status-container")){addProcessed(rid);return}
-        addProcessed(rid);
+        processed.add(rid);
         let info=await fetchAnchor(rid);
-        if(info.signed===null)return;
+        if(info.signed===null){
+            if((retryMap.get(rid)||0)<2){processed.delete(rid);retryMap.set(rid,(retryMap.get(rid)||0)+1)}
+            return;
+        }
+        retryMap.delete(rid);
 
         let nameDom=card.querySelector('[class*="nickName"],.Item_nickName_KO2QE,.user-name,.name');
         if(!nameDom)return;
