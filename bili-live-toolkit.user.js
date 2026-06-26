@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.0.2
+// @version      1.0.6
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -39,6 +39,22 @@
                 const c=loadSet();c[k]=!c[k];saveSet(k,c[k]);buildMenu();
             }));
         });
+        const cacheUrl=localStorage.getItem('bs_cacheServer')??'https://bilimcncache.srelm.cn/';
+        menuIds.push(GM_registerMenuCommand(`${cacheUrl?'📡':'📴'} 缓存服务器`,()=>{
+            const cur=localStorage.getItem('bs_cacheServer')??'https://bilimcncache.srelm.cn/';
+            const url=prompt('缓存服务器地址（留空关闭）:',cur);
+            if(url===null)return;
+            localStorage.setItem('bs_cacheServer',url.trim());
+            buildMenu();
+        }));
+        const cacheToken=localStorage.getItem('bs_cacheToken')??'3add93fdec4fbe55d8a5df0b90de8993';
+        menuIds.push(GM_registerMenuCommand(`${cacheToken?'🔑':'🔒'} 缓存密钥`,()=>{
+            const cur=localStorage.getItem('bs_cacheToken')??'3add93fdec4fbe55d8a5df0b90de8993';
+            const token=prompt('缓存服务器密钥（留空不使用鉴权）:',cur);
+            if(token===null)return;
+            localStorage.setItem('bs_cacheToken',token.trim());
+            buildMenu();
+        }));
     }
 
     //=====================【签约繁星】=====================
@@ -62,6 +78,7 @@
         .status-unsigned{background:#FF5722}
         .status-star{background:#FFD700;color:#333}
         .status-normal{background:#757575}
+        .anchor-cache-info{background:#E0E0E0;color:#666;font-weight:normal;font-size:11px}
     `;
     document.head.appendChild(style);
 
@@ -78,9 +95,25 @@
         return /^\/\d+$/.test(location.pathname);
     }
 
-    // 获取主播签约繁星
-    function fetchAnchor(rid){
-        return new Promise(res=>{
+    // 获取主播签约繁星（缓存优先）
+    function formatCacheDays(ts){
+        if(!ts)return"今天";
+        const d=Math.floor((Date.now()/1000-ts)/86400);
+        return d<=0?"今天":`${d}天前`;
+    }
+    function authHeaders(){
+        const tk=localStorage.getItem("bs_cacheToken")??"3add93fdec4fbe55d8a5df0b90de8993";
+        return tk?{"Authorization":"Bearer "+tk}:{};
+    }
+    async function fetchAnchor(rid){
+        const cs=(localStorage.getItem("bs_cacheServer")??"https://bilimcncache.srelm.cn/").replace(/\/+$/,'');
+        if(cs){
+            try{
+                let cr=await gmReq(`${cs}/api/anchor?rid=${rid}`);
+                if(cr&&cr.code===0&&cr.data)return{...cr.data,cachedDays:formatCacheDays(cr.updated)};
+            }catch(e){}
+        }
+        let info=await new Promise(res=>{
             GM_xmlhttpRequest({
                 url:`${API.searchAnchor}?search_type=3&search=${rid}`,
                 method:"GET",timeout:5000,
@@ -95,6 +128,15 @@
                 },
                 onerror(){res({signed:null,star:null})}
             })
+        });
+        if(info.signed!==null&&cs){
+            GM_xmlhttpRequest({url:`${cs}/api/anchor`,method:"POST",headers:Object.assign({"Content-Type":"application/json"},authHeaders()),data:JSON.stringify({room_id:Number(rid),signed:info.signed?1:0,star:info.star?1:0}),timeout:3000,onload(){},onerror(){}});
+        }
+        return info;
+    }
+    function gmReq(url){
+        return new Promise((resolve,reject)=>{
+            GM_xmlhttpRequest({url,method:"GET",timeout:3000,responseType:"json",headers:authHeaders(),onload(r){resolve(r.response)},onerror(){reject()}});
         })
     }
 
@@ -102,7 +144,7 @@
     const processed = new Set();
     const retryMap = new Map();
     function addProcessed(rid){
-        if(processed.size >= 500) processed.clear();
+        if(processed.size >= 500){processed.clear();retryMap.clear()}
         processed.add(rid);
     }
     async function handleCard(card){
@@ -132,11 +174,18 @@
         tag2.className=`anchor-status ${info.star?'status-star':'status-normal'}`;
         tag2.textContent=info.star?"繁星":"普通";
 
+        if(info.cachedDays!==undefined){
+            let tag3=document.createElement("span");
+            tag3.className="anchor-status anchor-cache-info";
+            tag3.textContent="缓存 "+info.cachedDays;
+            wrap.append(tag3);
+        }
         wrap.append(tag1,tag2);
         let insertTarget = nameDom.parentElement;
         if (insertTarget && insertTarget.parentElement) {
             insertTarget = insertTarget.parentElement;
         }
+        if(!insertTarget)return;
         insertTarget.appendChild(wrap);
     }
 
@@ -144,7 +193,7 @@
         if(!loadSet().autoScan)return;
         const cards = document.querySelectorAll(CARD_SELECTOR);
         for (const card of cards) {
-            handleCard(card);
+            await handleCard(card);
             await new Promise(r => setTimeout(r, 2 + Math.random() * 8));
         }
     }
@@ -165,7 +214,7 @@
             let area=t.match(/"area_name":"([^"]+)"/)?.[1];
             let pArea=t.match(/"parent_area_name":"([^"]+)"/)?.[1];
             let title=t.match(/"title":"([^"]+)"/)?.[1];
-            let guard=t.match(/"guard_info".*?"count":(\d+)/)?.[1];
+            let guard=t.match(/"guard_info"[\s\S]*?"count":(\d+)/)?.[1];
             if(area&&pArea)return({area,pArea,title,guard})
         }
         return null;
@@ -185,8 +234,10 @@
         let rid=getPageRoomId();
         let pageInfo=getLivePageInfo();
         if(!rid||!pageInfo)return;
-        let anchor=await fetchAnchor(rid);
-        let rightBox=await waitRightModule().catch(()=>null);
+        let [anchor,rightBox]=await Promise.all([
+            fetchAnchor(rid),
+            waitRightModule().catch(()=>null)
+        ]);
         if(!rightBox||rightBox.querySelector(".right-info-row"))return;
 
         let div=document.createElement("div");
@@ -208,6 +259,7 @@
         if(set.area)line2.push(`<span style="color:#808080;font-weight:bold">分区</span>${pageInfo.pArea}-${pageInfo.area}`);
         if(sTxt)line2.push(sTxt);
         if(stTxt)line2.push(stTxt);
+        if(anchor.cachedDays!==undefined)line2.push(`<span style="color:#999;font-weight:normal">缓存${anchor.cachedDays}</span>`);
 
         div.innerHTML=`
             ${line1.length?`<div style="display:flex;align-items:center;gap:6px;white-space:nowrap;">${line1.join("<span style='color:#808080'>|</span>")}</div>`:''}
@@ -254,7 +306,7 @@
                     <label style="display:block;font-size:10px;color:#44474E;margin-bottom:2px;">开始时间</label>
                     <input type="datetime-local" id="star-time" style="width:100%;padding:4px 6px;border:1px solid #C6C7C7;border-radius:4px;font-size:11px;box-sizing:border-box;outline:none;">
                 </div>
-                <button id="create-order" style="width:100%;height:28px;background:#00668B;color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:12px;font-weight:500;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'">下单</button>
+                <button id="create-order" style="width:100%;height:28px;background:#00668B;color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:12px;font-weight:500;">下单</button>
                 <div id="result" style="margin-top:6px;max-height:80px;overflow-y:auto;white-space:pre-wrap;font-size:10px;background:#C6E7FF;border-radius:8px;padding:4px 6px;color:#001E31;line-height:1.4;"></div>
             </div>
         `;
@@ -269,6 +321,10 @@
         const tFocusOut=()=>{st.style.border='1px solid #C6C7C7';st.style.padding='4px 6px'};
         st.addEventListener('focus',tFocusIn);st.addEventListener('blur',tFocusOut);
 
+        const orderBtn=document.getElementById('create-order');
+        orderBtn.addEventListener('mouseover',()=>orderBtn.style.opacity='0.85');
+        orderBtn.addEventListener('mouseout',()=>orderBtn.style.opacity='1');
+
         const header = document.getElementById('toolHeader');
         let dragStartX, dragStartY, startLeft, startTop, isDrag = false, hasMove = false;
         header.onmousedown = (e) => {
@@ -279,13 +335,19 @@
             wrap.style.right = 'auto'; wrap.style.bottom = 'auto';
             startLeft = rect.left; startTop = rect.top;
             wrap.style.left = startLeft + 'px'; wrap.style.top = startTop + 'px';
+            const onMove = (ev) => {
+                if (!isDrag) return; hasMove = true;
+                wrap.style.left = (startLeft + ev.clientX - dragStartX) + 'px';
+                wrap.style.top = (startTop + ev.clientY - dragStartY) + 'px';
+            };
+            const onUp = () => {
+                isDrag = false;
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('mouseup', onUp);
+            };
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', onUp);
         };
-        document.addEventListener('mousemove', (e) => {
-            if (!isDrag) return; hasMove = true;
-            wrap.style.left = (startLeft + e.clientX - dragStartX) + 'px';
-            wrap.style.top = (startTop + e.clientY - dragStartY) + 'px';
-        });
-        document.addEventListener('mouseup', () => { isDrag = false; });
 
         const content = document.getElementById('toolContent');
         const foldTxt = document.getElementById('foldText');
@@ -363,14 +425,24 @@
     }
 
     //=====================统一初始化启动=====================
-    buildMenu();
-    setTimeout(()=>{
+    function initPage(){
         scanAllCard();
         if(isMainLivePage()&&loadSet().orderPanel){
+            const old=document.getElementById('starToolWrap');
+            if(old)old.remove();
             createPanel();
             bindBtn();
         }
         if(getPageRoomId()) initRoomRight();
-    },1200);
-    setInterval(scanAllCard,3000);
+    }
+    let lastPath=location.pathname;
+    buildMenu();
+    setTimeout(initPage,1200);
+    setInterval(()=>{
+        scanAllCard();
+        if(location.pathname!==lastPath){
+            lastPath=location.pathname;
+            initPage();
+        }
+    },3000);
 })();

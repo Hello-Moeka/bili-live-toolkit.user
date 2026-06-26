@@ -1,0 +1,14 @@
+{
+  "name": "bili-live-cache-server",
+  "version": "1.0.0",
+  "description": "B站直播主播信息缓存服务",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0",
+    "sql.js": "^1.12.0"
+  }
+}
