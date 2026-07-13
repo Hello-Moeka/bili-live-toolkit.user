@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.0.6
+// @version      1.0.7
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -88,11 +88,11 @@
         return m ? m[1] : null;
     }
     function getPageRoomId(){
-        const m = location.pathname.match(/\/(\d+)$/);
+        const m = location.pathname.match(/\/(\d+)\/?$/);
         return m ? m[1] : null;
     }
     function isMainLivePage(){
-        return /^\/\d+$/.test(location.pathname);
+        return /^\/\d+\/?$/.test(location.pathname);
     }
 
     // 获取主播签约繁星（缓存优先）
