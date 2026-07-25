@@ -214,14 +214,12 @@ async function refreshOldestCache() {
 
 function scheduleRefresh() {
     const now = new Date();
-    // UTC+8 当前时间
-    const utc8 = new Date(now.getTime() + 8 * 3600 * 1000);
-    // 目标 23:40 UTC+8
-    const target = new Date(utc8);
-    target.setHours(23, 40, 0, 0);
-    if (utc8 >= target) target.setDate(target.getDate() + 1);  // 已过则明天
-    const delay = target.getTime() - utc8.getTime();
-    console.log(`[刷新] 已调度，下次触发：${target.toISOString().replace('T', ' ').slice(0, 19)} UTC+8`);
+    // 目标时刻：UTC 15:40（= UTC+8 23:40），用 UTC 操作避免服务器时区影响
+    const target = new Date(now);
+    target.setUTCHours(15, 40, 0, 0);
+    if (now.getTime() >= target.getTime()) target.setUTCDate(target.getUTCDate() + 1);  // 已过则明天
+    const delay = target.getTime() - now.getTime();
+    console.log(`[刷新] 已调度，下次触发：${target.toISOString().replace('T', ' ').slice(0, 19)} UTC (= UTC+8 23:40)`);
     setTimeout(() => {
         refreshOldestCache();
         setInterval(refreshOldestCache, 24 * 3600 * 1000);
