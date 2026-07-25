@@ -1,0 +1,5 @@
+# 数据文件
+*.xlsx
+
+# ZCode 工作目录
+.zcode/

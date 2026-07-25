@@ -60,4 +60,21 @@ function setCache(data) {
     scheduleSave();
 }
 
-module.exports = { initDB, getCache, setCache };
+function getAllCache() {
+    const stmt = db.prepare('SELECT * FROM anchor_cache ORDER BY updated DESC');
+    const rows = [];
+    while (stmt.step()) {
+        const r = stmt.getAsObject();
+        rows.push({
+            room_id: r.room_id,
+            nickname: r.nickname,
+            signed: !!r.signed,
+            star: !!r.star,
+            updated: r.updated
+        });
+    }
+    stmt.free();
+    return rows;
+}
+
+module.exports = { initDB, getCache, setCache, getAllCache };

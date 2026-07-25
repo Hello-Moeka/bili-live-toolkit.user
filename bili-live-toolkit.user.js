@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.0.7
+// @version      1.1.0
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -110,13 +110,18 @@
         if(cs){
             try{
                 let cr=await gmReq(`${cs}/api/anchor?rid=${rid}`);
-                if(cr&&cr.code===0&&cr.data)return{...cr.data,cachedDays:formatCacheDays(cr.updated)};
+                if(cr&&cr.code===0&&cr.data){
+                    // 校验缓存数据完整性，异常则落回 B站API
+                    if(typeof cr.data.signed==='boolean'||typeof cr.data.signed==='number'){
+                        return{...cr.data,cachedDays:formatCacheDays(cr.updated)};
+                    }
+                }
             }catch(e){}
         }
         let info=await new Promise(res=>{
             GM_xmlhttpRequest({
                 url:`${API.searchAnchor}?search_type=3&search=${rid}`,
-                method:"GET",timeout:5000,
+                method:"GET",timeout:3000,
                 onload(r){
                     try{
                         let d=JSON.parse(r.responseText);
@@ -142,9 +147,31 @@
 
     //==================列表卡片标签==================
     const processed = new Set();
-    const retryMap = new Map();
+    const retryMap = new Map();    // rid -> {count,lastAt}  B站API失败
+    const domPending = new Map();  // rid -> {count,lastAt}  DOM未就绪
+
+    // 指数退避冷却：count 越大间隔越长，封顶 cap
+    function cooldownOf(map, rid, base, cap){
+        const r=map.get(rid);
+        if(!r)return 0;
+        return Math.min(base * 2 ** r.count, cap);
+    }
+    function bumpCooldown(map, rid){
+        const r=map.get(rid)||{count:0,lastAt:0};
+        r.count++; r.lastAt=Date.now();
+        map.set(rid,r);
+    }
+    // 通用：检查是否过了冷却期，过了就清理 processed 允许重试并 bump 计数
+    function maybeRetry(map, rid, base, cap){
+        const cd=cooldownOf(map,rid,base,cap);
+        if(Date.now() - (map.get(rid)?.lastAt||0) > cd){
+            processed.delete(rid);
+            bumpCooldown(map,rid);
+        }
+    }
+
     function addProcessed(rid){
-        if(processed.size >= 500){processed.clear();retryMap.clear()}
+        if(processed.size >= 500){processed.clear();retryMap.clear();domPending.clear()}
         processed.add(rid);
     }
     async function handleCard(card){
@@ -156,13 +183,18 @@
         processed.add(rid);
         let info=await fetchAnchor(rid);
         if(info.signed===null){
-            if((retryMap.get(rid)||0)<2){processed.delete(rid);retryMap.set(rid,(retryMap.get(rid)||0)+1)}
+            // 指数退避：1s→2s→4s...封顶 30s，持续重试无上限
+            maybeRetry(retryMap,rid,1000,30000);
             return;
         }
         retryMap.delete(rid);
 
         let nameDom=card.querySelector('[class*="nickName"],.Item_nickName_KO2QE,.user-name,.name');
-        if(!nameDom)return;
+        if(!nameDom){
+            // DOM 未就绪：500ms→1s→2s...封顶 15s，持续重试
+            maybeRetry(domPending,rid,500,15000);
+            return;
+        }
         let wrap=document.createElement("div");
         wrap.className="anchor-status-container";
 
@@ -185,18 +217,29 @@
         if (insertTarget && insertTarget.parentElement) {
             insertTarget = insertTarget.parentElement;
         }
-        if(!insertTarget)return;
+        if(!insertTarget){
+            // 结构异常：同 DOM 未就绪策略
+            maybeRetry(domPending,rid,500,15000);
+            return;
+        }
         insertTarget.appendChild(wrap);
     }
 
     async function scanAllCard(){
         if(!loadSet().autoScan)return;
-        const cards = document.querySelectorAll(CARD_SELECTOR);
-        for (const card of cards) {
-            await handleCard(card);
-            await new Promise(r => setTimeout(r, 2 + Math.random() * 8));
+        if(scanning)return;  // 防并发：正在跑就跳过
+        scanning=true;
+        try{
+            const cards = document.querySelectorAll(CARD_SELECTOR);
+            for (const card of cards) {
+                await handleCard(card);
+                await new Promise(r => setTimeout(r, 1 + Math.random() * 2));
+            }
+        }finally{
+            scanning=false;
         }
     }
+    let scanning=false;
 
     // 监听DOM刷新（防抖500ms）
     let scanTimer;
@@ -215,7 +258,7 @@
             let pArea=t.match(/"parent_area_name":"([^"]+)"/)?.[1];
             let title=t.match(/"title":"([^"]+)"/)?.[1];
             let guard=t.match(/"guard_info"[\s\S]*?"count":(\d+)/)?.[1];
-            if(area&&pArea)return({area,pArea,title,guard})
+            if(area&&pArea&&title)return({area,pArea,title,guard})
         }
         return null;
     }
@@ -226,7 +269,7 @@
                 let box=document.querySelector(".right-dynamic-modules");
                 if(box&&box.firstElementChild){clearInterval(t);res(box)}
             },400);
-            setTimeout(()=>{clearInterval(t);rej()},10000);
+            setTimeout(()=>{clearInterval(t);rej()},8000);
         })
     }
 
@@ -437,7 +480,7 @@
     }
     let lastPath=location.pathname;
     buildMenu();
-    setTimeout(initPage,1200);
+    setTimeout(initPage,500);
     setInterval(()=>{
         scanAllCard();
         if(location.pathname!==lastPath){

@@ -16,6 +16,7 @@ Tampermonkey 用户脚本，运行在 `live.bilibili.com`，提供主播信息�
 | **右侧信息栏** | 直播间右侧显示标题、舰长数、分区、签约/繁星状态 |
 | **星光下单** | 右下角浮动面板，可创建星光推广订单 |
 | **缓存加速** | 服务端缓存签约状态 30 天，显示命中提示与"几天前写入" |
+| **缓存管理后台** | Web 后台查看全部缓存、搜索、统计 |
 
 ## 开关
 
@@ -55,10 +56,12 @@ scp -r server/ user@your-vps:/opt/bili-cache/
 ssh user@your-vps
 cd /opt/bili-cache/server
 npm install --production
-npm install -g pm2
-pm2 start ecosystem.config.js
-pm2 save && pm2 startup   # 开机自启
+# 推荐用进程管理器后台常驻（任选其一）：
+# pm2:   pm2 start index.js --name bili-cache && pm2 save && pm2 startup
+# 直接：  PORT=3456 node index.js
 ```
+
+崩溃后会自动重启；进程管理器（pm2 等）可自行配置，项目不再内置配置文件。
 
 ### 4. 开放端口 / 反向代理
 
@@ -78,12 +81,23 @@ Tampermonkey 菜单中：
 
 **默认值已预置**，开箱即用，无需手动配置（仅当部署自己的实例时需修改）。
 
+### 缓存管理后台
+
+启动服务后访问 `http://你的IP:3456/admin`，输入 Bearer Token 登录即可：
+- 查看全部缓存记录（房间ID / 主播名 / 签约 / 繁星 / 更新时间）
+- 按 RoomID 或主播名搜索
+- 统计已签约 / 繁星数量
+
+页面本身不鉴权，但调用的数据接口 `/api/cache/all` 需要 Bearer Token，token 仅存于浏览器 `sessionStorage`。
+
 ### API 接口
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
 | `GET` | `/api/anchor?rid=123` | Bearer | 查缓存，命中返回 `{code:0, data, cached:true, updated}`，未命中 404 |
-| `POST` | `/api/anchor` | Bearer | 写入缓存，body: `{room_id, signed, star, nickname}` |
+| `POST` | `/api/anchor` | Bearer | 写入缓存，body: `{room_id, signed, star, nickname}`（room_id 须为正整数，nickname ≤50 字符） |
+| `GET` | `/api/cache/all` | Bearer | 返回全部缓存记录，用于管理后台 |
+| `GET` | `/admin` | 无 | 返回管理后台 HTML 页面 |
 
 ---
 
@@ -91,6 +105,8 @@ Tampermonkey 菜单中：
 
 | 版本 | 说明 |
 |---|---|
+| 1.1.0 | 卡片标签可靠性大修：指数退避重试（B站API失败 1s→2s→4s…封顶30s 持续重试，DOM未就绪 500ms→1s→2s…封顶15s），消除"个别直播间不显示"；并发扫描运行锁防重复标签；首扫延迟 1.2s→500ms、卡片抖动 2-10ms→1-3ms、B站超时 5s→3s 提速；新增缓存管理后台 `/admin` 与 `/api/cache/all`；admin nickname HTML 转义防存储型 XSS；服务端写入校验 room_id/nickname；`fetchAnchor` 缓存数据类型校验；`getLivePageInfo` 正则收紧 |
+| 1.0.7 | 修复直播间URL末尾带斜杠时无法加载信息的问题 |
 | 1.0.6 | 完整代码审计修复：`??` 修复禁用、retryMap 同步清理、舰长正则跨行、SPA 导航、并发洪泛、并行 Promise.all、内联事件移除、监听清理、空指针保护、布尔强转、防抖写盘、错误日志 |
 | 1.0.5 | 双斜线路径 404 修复；预置默认服务器地址与密钥 |
 | 1.0.4 | 缓存服务鉴权 + 命中状态显示 |
