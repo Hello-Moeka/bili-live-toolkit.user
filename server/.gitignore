@@ -1,3 +1,4 @@
 node_modules/
 *.db
 token.txt
+bili_cookie.txt

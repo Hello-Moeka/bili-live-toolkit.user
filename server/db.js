@@ -77,4 +77,13 @@ function getAllCache() {
     return rows;
 }
 
-module.exports = { initDB, getCache, setCache, getAllCache };
+function getOldestRoomIds(limit) {
+    const stmt = db.prepare('SELECT room_id FROM anchor_cache ORDER BY updated ASC LIMIT ?');
+    stmt.bind([limit]);
+    const ids = [];
+    while (stmt.step()) ids.push(stmt.getAsObject().room_id);
+    stmt.free();
+    return ids;
+}
+
+module.exports = { initDB, getCache, setCache, getAllCache, getOldestRoomIds };
