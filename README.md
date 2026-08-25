@@ -122,3 +122,7 @@ Tampermonkey 菜单中：
 - 需要登录 B 站（依赖 `bili_jct` cookie 进行 CSRF 验证）
 - 缓存服务：Node.js + Express + sql.js（WASM SQLite），3 秒防抖写盘 + `SIGINT/SIGTERM` 强制落盘
 - 鉴权：Bearer Token（服务端自动生成 32 位 hex 写入 `token.txt`）
+
+## 许可证
+
+本项目基于 [GPL-3.0](LICENSE) 协议开源。
