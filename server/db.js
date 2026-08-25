@@ -60,21 +60,47 @@ function setCache(data) {
     scheduleSave();
 }
 
-function getAllCache() {
-    const stmt = db.prepare('SELECT * FROM anchor_cache ORDER BY updated DESC');
+function getAllCache(page = 1, pageSize = 100, q = '') {
+    const offset = (page - 1) * pageSize;
     const rows = [];
-    while (stmt.step()) {
-        const r = stmt.getAsObject();
-        rows.push({
-            room_id: r.room_id,
-            nickname: r.nickname,
-            signed: !!r.signed,
-            star: !!r.star,
-            updated: r.updated
-        });
+    const mapRow = r => ({
+        room_id: r.room_id,
+        nickname: r.nickname,
+        signed: !!r.signed,
+        star: !!r.star,
+        updated: r.updated
+    });
+    const num = parseInt(q, 10);
+    const numMatch = q !== '' && String(num) === String(q).trim();
+    const like = `%${q}%`;
+    let total;
+    if (q) {
+        const listSql = numMatch
+            ? 'SELECT * FROM anchor_cache WHERE room_id = ? OR nickname LIKE ? ORDER BY updated DESC LIMIT ? OFFSET ?'
+            : 'SELECT * FROM anchor_cache WHERE nickname LIKE ? ORDER BY updated DESC LIMIT ? OFFSET ?';
+        const cntSql = numMatch
+            ? 'SELECT COUNT(*) as count FROM anchor_cache WHERE room_id = ? OR nickname LIKE ?'
+            : 'SELECT COUNT(*) as count FROM anchor_cache WHERE nickname LIKE ?';
+        const stmt = db.prepare(listSql);
+        if (numMatch) stmt.bind([num, like, pageSize, offset]);
+        else stmt.bind([like, pageSize, offset]);
+        while (stmt.step()) rows.push(mapRow(stmt.getAsObject()));
+        stmt.free();
+        const cnt = db.prepare(cntSql);
+        if (numMatch) cnt.bind([num, like]);
+        else cnt.bind([like]);
+        if (cnt.step()) total = cnt.getAsObject().count;
+        cnt.free();
+    } else {
+        const stmt = db.prepare('SELECT * FROM anchor_cache ORDER BY updated DESC LIMIT ? OFFSET ?');
+        stmt.bind([pageSize, offset]);
+        while (stmt.step()) rows.push(mapRow(stmt.getAsObject()));
+        stmt.free();
+        const cnt = db.prepare('SELECT COUNT(*) as count FROM anchor_cache');
+        if (cnt.step()) total = cnt.getAsObject().count;
+        cnt.free();
     }
-    stmt.free();
-    return rows;
+    return { rows, total };
 }
 
 function getOldestRoomIds(limit) {

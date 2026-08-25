@@ -63,8 +63,14 @@ app.post('/api/anchor', authMiddleware, (req, res) => {
 
 app.get('/api/cache/all', authMiddleware, (req, res) => {
     try {
-        const rows = getAllCache();
-        res.json({ code: 0, data: rows, total: rows.length });
+        let page = parseInt(req.query.page);
+        if (!Number.isInteger(page) || page < 1) page = 1;
+        let pageSize = parseInt(req.query.pageSize);
+        if (!Number.isInteger(pageSize) || pageSize < 1) pageSize = 100;
+        if (pageSize > 1000) pageSize = 1000; // 上限保护
+        const q = (req.query.q || '').toString().trim();
+        const { rows, total } = getAllCache(page, pageSize, q);
+        res.json({ code: 0, data: rows, total, page, pageSize });
     } catch (e) {
         console.error('GET /api/cache/all error:', e);
         res.status(500).json({ code: 500, message: '查询失败' });
@@ -98,53 +104,112 @@ tr:hover td{background:#f0f7ff}
 .tag-star{background:#fff8e1;color:#f9a825}
 .tag-normal{background:#f5f5f5;color:#757575}
 .placeholder{text-align:center;padding:60px 20px;color:#999;font-size:14px}
+.pager{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:12px 24px;background:#fff}
+.pager button{min-width:32px;height:32px;padding:0 8px;border:1px solid #C6C7C7;background:#fff;color:#1a1c1e;border-radius:6px;font-size:13px;cursor:pointer}
+.pager button:hover:not(:disabled){border-color:#00668B;color:#00668B}
+.pager button.active{background:#00668B;color:#fff;border-color:#00668B}
+.pager button:disabled{opacity:.4;cursor:not-allowed}
+.pager span{font-size:13px;color:#44474E}
+.pager select{padding:4px 8px;border:1px solid #C6C7C7;border-radius:6px;font-size:13px;outline:none}
 </style></head><body>
 <div class="header"><h1>B站直播缓存管理</h1>
 <input id="tokenInput" type="password" placeholder="输入密钥（Bearer Token）">
 <button onclick="login()">登录</button>
 </div>
 <div id="stats" class="stats" style="display:none"></div>
-<div id="filter" class="filter" style="display:none"><input id="search" type="text" placeholder="搜索 RoomID 或主播名..." oninput="render()"></div>
+<div id="filter" class="filter" style="display:none"><input id="search" type="text" placeholder="搜索 RoomID 或主播名（服务端搜索，回车或停顿后触发）..."></div>
 <div class="table-wrap"><div id="content" class="placeholder">请先输入密钥登录</div></div>
 <script>
 let data=[];
+let total=0, page=1, pageSize=100, totalPages=1;
+let searchTimer=null;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function login(){
     const t=document.getElementById('tokenInput').value.trim();
     if(!t)return;
     sessionStorage.setItem('token',t);
+    page=1;
     load();
 }
 function token(){return sessionStorage.getItem('token')||''}
+function curQuery(){return document.getElementById('search').value.trim()}
 function load(){
     if(!token())return;
     document.getElementById('content').innerHTML='<div class="placeholder">加载中...</div>';
-    fetch('/api/cache/all',{headers:{Authorization:'Bearer '+token()}}).then(r=>{
+    const q=curQuery();
+    const url='/api/cache/all?page='+page+'&pageSize='+pageSize+(q?'&q='+encodeURIComponent(q):'');
+    fetch(url,{headers:{Authorization:'Bearer '+token()}}).then(r=>{
         if(r.status===401){document.getElementById('content').innerHTML='<div class="placeholder">密钥无效</div>';return null}
         return r.json();
     }).then(r=>{
         if(!r||r.code!==0)return;
-        data=r.data;
+        data=r.data||[];
+        total=r.total||0;
+        totalPages=Math.max(1,Math.ceil(total/pageSize));
+        if(page>totalPages)page=totalPages;
         document.getElementById('stats').style.display='';
         document.getElementById('filter').style.display='';
         const s=data.filter(d=>d.signed).length,st=data.filter(d=>d.star).length;
-        document.getElementById('stats').innerHTML='<span>共 <b>'+data.length+'</b> 条</span><span>已签约 <b>'+s+'</b></span><span>繁星 <b>'+st+'</b></span>';
+        document.getElementById('stats').innerHTML='<span>共 <b>'+total+'</b> 条'+(q?'（搜索结果）':'')+'</span><span>本页 <b>'+data.length+'</b> 条</span><span>本页已签约 <b>'+s+'</b></span><span>本页繁星 <b>'+st+'</b></span>';
         render();
     });
 }
 function render(){
-    if(!data.length)return;
-    const q=document.getElementById('search').value.toLowerCase();
-    const filtered=data.filter(d=>(d.room_id+'').includes(q)||(d.nickname||'').toLowerCase().includes(q));
-    const rows=filtered.map(d=>{
+    const rows=data.map(d=>{
         const up=new Date(d.updated*1000);
         const t=up.getFullYear()+'/'+String(up.getMonth()+1).padStart(2,'0')+'/'+String(up.getDate()).padStart(2,'0');
         return'<tr><td>'+esc(d.room_id)+'</td><td>'+esc(d.nickname||'-')+'</td><td><span class="tag '+(d.signed?'tag-signed':'tag-unsigned')+'">'+(d.signed?'已签约':'未签约')+'</span></td><td><span class="tag '+(d.star?'tag-star':'tag-normal')+'">'+(d.star?'繁星':'普通')+'</span></td><td>'+esc(t)+'</td></tr>';
     }).join('');
-    document.getElementById('content').innerHTML='<table><thead><tr><th>RoomID</th><th>主播名</th><th>签约状态</th><th>繁星状态</th><th>更新时间</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5" style="text-align:center;color:#999;padding:20px">无匹配结果</td></tr>')+'</tbody></table>';
+    const empty='<tr><td colspan="5" style="text-align:center;color:#999;padding:20px">无匹配结果</td></tr>';
+    const table='<table><thead><tr><th>RoomID</th><th>主播名</th><th>签约状态</th><th>繁星状态</th><th>更新时间</th></tr></thead><tbody>'+(rows||empty)+'</tbody></table>';
+    document.getElementById('content').innerHTML=table;
+    renderPager();
+}
+function renderPager(){
+    let el=document.getElementById('pager');
+    if(!el){
+        el=document.createElement('div');
+        el.id='pager';
+        el.className='pager';
+        document.querySelector('.table-wrap').after(el);
+    }
+    // 页码窗口：当前页前后各 2 页
+    const win=[];
+    const start=Math.max(1,page-2), end=Math.min(totalPages,page+2);
+    for(let i=start;i<=end;i++)win.push(i);
+    const btn=(label,pg,opts={})=>'<button'+(opts.active?' class="active"':'')+(opts.disabled?' disabled':'')+' onclick="goPage('+pg+')">'+label+'</button>';
+    let html='';
+    html+='<span>第 '+page+' / '+totalPages+' 页</span>';
+    html+=btn('首页',1,{disabled:page<=1});
+    html+=btn('上一页',page-1,{disabled:page<=1});
+    if(start>1){html+='<span>...</span>'}
+    win.forEach(i=>html+=btn(i,i,{active:i===page}));
+    if(end<totalPages){html+='<span>...</span>'}
+    html+=btn('下一页',page+1,{disabled:page>=totalPages});
+    html+=btn('末页',totalPages,{disabled:page>=totalPages});
+    html+='<span>每页</span><select onchange="changePageSize(this.value)">';
+    [50,100,200,500].forEach(n=>{html+='<option value="'+n+'"'+(n===pageSize?' selected':'')+'>'+n+'</option>'});
+    html+='</select><span>条</span>';
+    el.innerHTML=html;
+}
+function goPage(p){
+    if(p<1||p>totalPages||p===page)return;
+    page=p;
+    load();
+}
+function changePageSize(v){
+    pageSize=Math.max(1,parseInt(v)||100);
+    page=1;
+    load();
+}
+function onSearchInput(){
+    if(searchTimer)clearTimeout(searchTimer);
+    searchTimer=setTimeout(()=>{page=1;load();},400);
 }
 if(token())load();
 document.getElementById('tokenInput').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
+document.getElementById('search').addEventListener('input',onSearchInput);
+document.getElementById('search').addEventListener('keydown',e=>{if(e.key==='Enter'){if(searchTimer)clearTimeout(searchTimer);page=1;load();}});
 </script></body></html>`);
 });
 

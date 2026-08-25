@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.1.0
+// @version      1.2.0
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -105,7 +105,19 @@
         const tk=localStorage.getItem("bs_cacheToken")??"3add93fdec4fbe55d8a5df0b90de8993";
         return tk?{"Authorization":"Bearer "+tk}:{};
     }
+    // 内存级 Promise 去重：同一 room_id 的并发 fetchAnchor 共享同一个 Promise，只发一次请求
+    const inflightFetches = new Map(); // room_id -> Promise
     async function fetchAnchor(rid){
+        if(inflightFetches.has(rid)){
+            return inflightFetches.get(rid);
+        }
+        const p = _doFetchAnchor(rid).finally(()=>{
+            inflightFetches.delete(rid);
+        });
+        inflightFetches.set(rid, p);
+        return p;
+    }
+    async function _doFetchAnchor(rid){
         const cs=(localStorage.getItem("bs_cacheServer")??"https://bilimcncache.srelm.cn/").replace(/\/+$/,'');
         if(cs){
             try{
