@@ -8,7 +8,7 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_unregisterMenuCommand
 // @run-at       document-end
-// @license      MIT
+// @license      Proprietary
 // ==/UserScript==
 
 (function() {
