@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.2.0
+// @version      1.2.1
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -23,8 +23,8 @@
 
     //=====================开关菜单=====================
     const SK='bs_';
-    const SKEYS=['title','area','guard','signStatus','orderPanel','autoScan'];
-    const SLABELS=['标题','分区','舰长数','签约状态','下单面板','卡片查询'];
+    const SKEYS=['title','area','guard','enter','signStatus','orderPanel','autoScan'];
+    const SLABELS=['标题','分区','舰长数','进房量','签约状态','下单面板','卡片查询'];
     let menuIds=[];
     function loadSet(){
         return Object.fromEntries(SKEYS.map(k=>[k,localStorage.getItem(SK+k)!=='0']));
@@ -264,14 +264,44 @@
     //==================直播间右侧信息==================
     function getLivePageInfo(){
         let scripts=document.querySelectorAll("script");
+        let area=null,pArea=null,title=null,guard=null,enter=null;
+        const matchFirstNumber=(source,regexList)=>{
+            for(const re of regexList){
+                const m=source.match(re);
+                if(m)return m[1];
+            }
+            return null;
+        }
         for(let s of scripts){
             let t=s.textContent;
-            let area=t.match(/"area_name":"([^"]+)"/)?.[1];
-            let pArea=t.match(/"parent_area_name":"([^"]+)"/)?.[1];
-            let title=t.match(/"title":"([^"]+)"/)?.[1];
-            let guard=t.match(/"guard_info"[\s\S]*?"count":(\d+)/)?.[1];
-            if(area&&pArea&&title)return({area,pArea,title,guard})
+            if(title===null){
+                title=t.match(/"title":"([^"]+)"/)?.[1] ?? title;
+            }
+            if(area===null){
+                area=t.match(/"area_name":"([^"]+)"/)?.[1] ?? area;
+            }
+            if(pArea===null){
+                pArea=t.match(/"parent_area_name":"([^"]+)"/)?.[1] ?? pArea;
+            }
+            if(guard===null){
+                guard=t.match(/"guard_info"[\s\S]*?"count":(\d+)/)?.[1] ?? guard;
+            }
+            if(enter===null){
+                enter=matchFirstNumber(t,[
+                    /"enter_room_count"\s*:\s*"?(\d+)"?/,
+                    /"enter_room_cnt"\s*:\s*"?(\d+)"?/,
+                    /"enter_room_num"\s*:\s*"?(\d+)"?/,
+                    /"enterRoomCount"\s*:\s*"?(\d+)"?/,
+                    /"enterRoomCnt"\s*:\s*"?(\d+)"?/,
+                    /"enterRoomNum"\s*:\s*"?(\d+)"?/,
+                    /"enter_room"[\s\S]{0,120}?"count"\s*:\s*"?(\d+)"?/
+                ]) ?? enter;
+            }
+
+            // 尽量让字段在同一轮扫描中被补齐
+            if(area&&pArea&&title&&(guard!==null||enter!==null))break;
         }
+        if(area&&pArea&&title)return({area,pArea,title,guard,enter})
         return null;
     }
 
@@ -311,6 +341,7 @@
         let line1=[],line2=[];
         if(set.title&&pageInfo.title)line1.push(`<span style="color:#808080;font-weight:bold">标题</span>${pageInfo.title}`);
         if(set.guard)line1.push(`<span style="color:#808080;font-weight:bold">舰长</span>${pageInfo.guard||0}`);
+        if(set.enter)line1.push(`<span style="color:#808080;font-weight:bold">进房量</span>${pageInfo.enter||0}`);
         if(set.area)line2.push(`<span style="color:#808080;font-weight:bold">分区</span>${pageInfo.pArea}-${pageInfo.area}`);
         if(sTxt)line2.push(sTxt);
         if(stTxt)line2.push(stTxt);
