@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.2.1
+// @version      1.2.4
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -262,46 +262,43 @@
     obs.observe(document.body,{childList:true,subtree:true});
 
     //==================直播间右侧信息==================
+    // 页面 script 内嵌 JSON 常把 / 写成 \/，并可能带 \uXXXX；正则截取后需还原
+    function unescapeJsonStr(s){
+        if(s==null||s==='')return s;
+        try{return JSON.parse(`"${s}"`)}catch(_){
+            return String(s)
+                .replace(/\\u([0-9a-fA-F]{4})/g,(_,h)=>String.fromCharCode(parseInt(h,16)))
+                .replace(/\\\//g,'/')
+                .replace(/\\"/g,'"')
+                .replace(/\\\\/g,'\\');
+        }
+    }
+    function escapeHtml(s){
+        return String(s)
+            .replace(/&/g,'&amp;')
+            .replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;')
+            .replace(/"/g,'&quot;');
+    }
     function getLivePageInfo(){
-        let scripts=document.querySelectorAll("script");
-        let area=null,pArea=null,title=null,guard=null,enter=null;
-        const matchFirstNumber=(source,regexList)=>{
-            for(const re of regexList){
-                const m=source.match(re);
-                if(m)return m[1];
-            }
-            return null;
+        const scripts=document.querySelectorAll("script");
+        let area,pArea,title,guard,enter;
+        for(const s of scripts){
+            const t=s.textContent || '';
+            area ??= t.match(/"area_name"\s*:\s*"((?:\\.|[^"\\])*)"/)?.[1];
+            pArea ??= t.match(/"parent_area_name"\s*:\s*"((?:\\.|[^"\\])*)"/)?.[1];
+            title ??= t.match(/"title"\s*:\s*"((?:\\.|[^"\\])*)"/)?.[1];
+            guard ??= t.match(/"guard_info"[\s\S]*?"count"\s*:\s*(\d+)/)?.[1];
+            // 进房量 = watched_show.num（页面展示为「xx人看过」）
+            enter ??= t.match(/"watched_show"\s*:\s*\{[^}]*?"num"\s*:\s*(\d+)/)?.[1];
         }
-        for(let s of scripts){
-            let t=s.textContent;
-            if(title===null){
-                title=t.match(/"title":"([^"]+)"/)?.[1] ?? title;
-            }
-            if(area===null){
-                area=t.match(/"area_name":"([^"]+)"/)?.[1] ?? area;
-            }
-            if(pArea===null){
-                pArea=t.match(/"parent_area_name":"([^"]+)"/)?.[1] ?? pArea;
-            }
-            if(guard===null){
-                guard=t.match(/"guard_info"[\s\S]*?"count":(\d+)/)?.[1] ?? guard;
-            }
-            if(enter===null){
-                enter=matchFirstNumber(t,[
-                    /"enter_room_count"\s*:\s*"?(\d+)"?/,
-                    /"enter_room_cnt"\s*:\s*"?(\d+)"?/,
-                    /"enter_room_num"\s*:\s*"?(\d+)"?/,
-                    /"enterRoomCount"\s*:\s*"?(\d+)"?/,
-                    /"enterRoomCnt"\s*:\s*"?(\d+)"?/,
-                    /"enterRoomNum"\s*:\s*"?(\d+)"?/,
-                    /"enter_room"[\s\S]{0,120}?"count"\s*:\s*"?(\d+)"?/
-                ]) ?? enter;
-            }
-
-            // 尽量让字段在同一轮扫描中被补齐
-            if(area&&pArea&&title&&(guard!==null||enter!==null))break;
-        }
-        if(area&&pArea&&title)return({area,pArea,title,guard,enter})
+        if(area&&pArea&&title)return({
+            area:unescapeJsonStr(area),
+            pArea:unescapeJsonStr(pArea),
+            title:unescapeJsonStr(title),
+            guard,
+            enter
+        });
         return null;
     }
 
@@ -339,10 +336,10 @@
         }
 
         let line1=[],line2=[];
-        if(set.title&&pageInfo.title)line1.push(`<span style="color:#808080;font-weight:bold">标题</span>${pageInfo.title}`);
+        if(set.title&&pageInfo.title)line1.push(`<span style="color:#808080;font-weight:bold">标题</span>${escapeHtml(pageInfo.title)}`);
         if(set.guard)line1.push(`<span style="color:#808080;font-weight:bold">舰长</span>${pageInfo.guard||0}`);
         if(set.enter)line1.push(`<span style="color:#808080;font-weight:bold">进房量</span>${pageInfo.enter||0}`);
-        if(set.area)line2.push(`<span style="color:#808080;font-weight:bold">分区</span>${pageInfo.pArea}-${pageInfo.area}`);
+        if(set.area)line2.push(`<span style="color:#808080;font-weight:bold">分区</span>${escapeHtml(pageInfo.pArea)}-${escapeHtml(pageInfo.area)}`);
         if(sTxt)line2.push(sTxt);
         if(stTxt)line2.push(stTxt);
         if(anchor.cachedDays!==undefined)line2.push(`<span style="color:#999;font-weight:normal">缓存${anchor.cachedDays}</span>`);
