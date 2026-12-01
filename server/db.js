@@ -103,15 +103,4 @@ function getAllCache(page = 1, pageSize = 100, q = '') {
     return { rows, total };
 }
 
-function getOldestRoomIds(limit) {
-    // 排除 3 天内的记录（3*86400=259200 秒）
-    const cutoff = Date.now() / 1000 - 259200;
-    const stmt = db.prepare('SELECT room_id FROM anchor_cache WHERE updated < ? ORDER BY updated ASC LIMIT ?');
-    stmt.bind([cutoff, limit]);
-    const ids = [];
-    while (stmt.step()) ids.push(stmt.getAsObject().room_id);
-    stmt.free();
-    return ids;
-}
-
-module.exports = { initDB, getCache, setCache, getAllCache, getOldestRoomIds };
+module.exports = { initDB, getCache, setCache, getAllCache };

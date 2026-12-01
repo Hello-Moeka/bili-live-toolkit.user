@@ -3,8 +3,7 @@ const cors = require('cors');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
-const { initDB, getCache, setCache, getAllCache, getOldestRoomIds } = require('./db');
+const { initDB, getCache, setCache, getAllCache } = require('./db');
 
 const app = express();
 app.use(cors());
@@ -213,87 +212,8 @@ document.getElementById('search').addEventListener('keydown',e=>{if(e.key==='Ent
 </script></body></html>`);
 });
 
-//=====================定时刷新最早缓存=====================
-const BILI_API = 'https://api.live.bilibili.com/xlive/mcn-interface/v1/mcn_mng/SearchAnchor';
-const cookiePath = path.join(__dirname, 'bili_cookie.txt');
-const REFRESH_LIMIT = 500;
-const REFRESH_INTERVAL = 500;  // 每条间隔 ms
-const REFRESH_TIMEOUT = 3000;   // 单条超时 ms
-
-function fetchBiliAnchor(roomId, cookie) {
-    return new Promise((resolve) => {
-        const url = `${BILI_API}?search_type=3&search=${roomId}`;
-        const req = https.get(url, { headers: { Cookie: cookie }, timeout: REFRESH_TIMEOUT }, (res) => {
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                try {
-                    const d = JSON.parse(data);
-                    if (d.code === 0 && d.data && d.data.items && d.data.items.length > 0) {
-                        const item = d.data.items[0];
-                        resolve({ signed: !!item.is_signed, star: item.is_star_anchor === 1, nickname: item.uname || null });
-                    } else {
-                        resolve(null);
-                    }
-                } catch (e) {
-                    resolve(null);
-                }
-            });
-        });
-        req.on('timeout', () => { req.destroy(); resolve(null); });
-        req.on('error', () => resolve(null));
-    });
-}
-
-async function refreshOldestCache() {
-    if (!fs.existsSync(cookiePath)) {
-        console.warn('[刷新] bili_cookie.txt 不存在，跳过本次刷新');
-        return;
-    }
-    const cookie = fs.readFileSync(cookiePath, 'utf8').trim();
-    if (!cookie) {
-        console.warn('[刷新] bili_cookie.txt 为空，跳过本次刷新');
-        return;
-    }
-    const ids = getOldestRoomIds(REFRESH_LIMIT);
-    if (ids.length === 0) {
-        console.log('[刷新] 无缓存数据，跳过');
-        return;
-    }
-    console.log(`[刷新] 开始刷新 ${ids.length} 条缓存（最早更新）`);
-    let ok = 0, fail = 0;
-    for (let i = 0; i < ids.length; i++) {
-        const rid = ids[i];
-        const info = await fetchBiliAnchor(rid, cookie);
-        if (info) {
-            setCache({ room_id: rid, signed: info.signed, star: info.star, nickname: info.nickname });
-            ok++;
-        } else {
-            fail++;
-        }
-        if ((i + 1) % 50 === 0) console.log(`[刷新] 进度 ${i + 1}/${ids.length}（成功 ${ok} 失败 ${fail}）`);
-        await new Promise(r => setTimeout(r, REFRESH_INTERVAL));
-    }
-    console.log(`[刷新] 完成：共 ${ids.length} 条，成功 ${ok}，失败 ${fail}`);
-}
-
-function scheduleRefresh() {
-    const now = new Date();
-    // 目标时刻：UTC 15:40（= UTC+8 23:40），用 UTC 操作避免服务器时区影响
-    const target = new Date(now);
-    target.setUTCHours(15, 40, 0, 0);
-    if (now.getTime() >= target.getTime()) target.setUTCDate(target.getUTCDate() + 1);  // 已过则明天
-    const delay = target.getTime() - now.getTime();
-    console.log(`[刷新] 已调度，下次触发：${target.toISOString().replace('T', ' ').slice(0, 19)} UTC (= UTC+8 23:40)`);
-    setTimeout(() => {
-        refreshOldestCache();
-        setInterval(refreshOldestCache, 24 * 3600 * 1000);
-    }, delay);
-}
-
 initDB().then(() => {
     app.listen(PORT, () => {
         console.log(`缓存服务已启动 http://localhost:${PORT}`);
-        scheduleRefresh();
     });
 });
