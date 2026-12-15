@@ -166,4 +166,4 @@ Tampermonkey 菜单中：
 
 ## 许可证
 
-用户脚本头标明 `Proprietary`。原仓库未附 LICENSE 文件，使用与分发以原仓库声明为准。
+本项目采用 [`AGPL-3.0-only`](./LICENSE)。

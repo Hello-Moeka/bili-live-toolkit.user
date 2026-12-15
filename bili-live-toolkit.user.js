@@ -11,7 +11,7 @@
 // @connect      laplace.live
 // @connect      workers.vrp.moe
 // @run-at       document-end
-// @license      Proprietary
+// @license      AGPL-3.0-only
 // @updateURL    https://update.srelm.cn/v1/scripts/bili-live-toolkit/bili-live-toolkit.meta.js
 // @downloadURL  https://update.srelm.cn/v1/scripts/bili-live-toolkit/bili-live-toolkit.user.js
 // ==/UserScript==
