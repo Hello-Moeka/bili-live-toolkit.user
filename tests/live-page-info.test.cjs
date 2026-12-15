@@ -180,3 +180,18 @@ test('uses the official room-init endpoint before the room-info fallback', () =>
     assert.ok(fetchUid.indexOf('API.roomInit') < fetchUid.indexOf('API.roomInfo'));
     assert.doesNotMatch(source, /master_url.*mid|mid.*master_url/i);
 });
+
+test('declares updateURL and downloadURL in the userscript metadata header', () => {
+    const headerMatch = source.match(/^\/\/ ==UserScript==\r?\n([\s\S]*?)\r?\n\/\/ ==\/UserScript==/m);
+    assert.ok(headerMatch, 'missing UserScript metadata block');
+    const header = headerMatch[1];
+    assert.match(
+        header,
+        /^\/\/ @updateURL    https:\/\/update\.srelm\.cn\/v1\/scripts\/bili-live-toolkit\/bili-live-toolkit\.meta\.js$/m,
+    );
+    assert.match(
+        header,
+        /^\/\/ @downloadURL  https:\/\/update\.srelm\.cn\/v1\/scripts\/bili-live-toolkit\/bili-live-toolkit\.user\.js$/m,
+    );
+    assert.match(header, /^\/\/ @version\s+\d+\.\d+\.\d+/m);
+});

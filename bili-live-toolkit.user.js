@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         主播信息查询合集
-// @version      1.3.4
+// @version      1.3.5
 // @description  在B站直播页面显示主播签约/繁星状态，右侧信息栏，星光下单工具
 // @author       An&Moeka
 // @match        https://live.bilibili.com/*
@@ -12,6 +12,8 @@
 // @connect      workers.vrp.moe
 // @run-at       document-end
 // @license      Proprietary
+// @updateURL    https://update.srelm.cn/v1/scripts/bili-live-toolkit/bili-live-toolkit.meta.js
+// @downloadURL  https://update.srelm.cn/v1/scripts/bili-live-toolkit/bili-live-toolkit.user.js
 // ==/UserScript==
 
 (function() {

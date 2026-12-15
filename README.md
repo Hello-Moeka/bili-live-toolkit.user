@@ -2,7 +2,7 @@
 
 Tampermonkey 用户脚本，运行在 `live.bilibili.com`，提供主播信息查询、缓存加速与星光下单工具。装上后在直播列表与直播间内直接看到签约 / 繁星状态。
 
-用户脚本名 `主播信息查询合集`，当前版本 `1.3.4`，匹配 `https://live.bilibili.com/*`，运行时机 `document-end`。
+用户脚本名 `主播信息查询合集`，当前版本 `1.3.5`，匹配 `https://live.bilibili.com/*`，运行时机 `document-end`。
 
 <p align="center">
   <img src="./assets/readme/hero.svg" width="100%" alt="直播页面示意：主播卡片显示签约与繁星标签，侧栏汇总房间信息和星光下单入口。">
@@ -42,9 +42,27 @@ Tampermonkey 用户脚本，运行在 `live.bilibili.com`，提供主播信息�
 ## 安装
 
 1. 浏览器安装 Tampermonkey 扩展
-2. 将 `bili-live-toolkit.user.js` 拖入 Tampermonkey，或复制内容新建脚本保存
+2. 在线安装与自动更新地址：`https://update.srelm.cn/v1/scripts/bili-live-toolkit/bili-live-toolkit.user.js`（Tampermonkey 将自动通过 `https://update.srelm.cn/v1/scripts/bili-live-toolkit/bili-live-toolkit.meta.js` 检查版本更新），或将本地 `bili-live-toolkit.user.js` 拖入 Tampermonkey 安装
 3. 确保 `@match` 匹配 `https://live.bilibili.com/*`
 4. 打开任意 B 站直播间，检查卡片标签与右侧信息栏是否出现
+
+## 一键发版
+
+双击 `scripts/一键发版.bat` 或在 PowerShell 执行 `scripts/publish-release.ps1`，将自动执行「单元测试 → `srelm-release publish-userscript` 生成 `.meta.js` 与签名清单 → `srelm-release verify` 校验 → `srelm-release deploy` 上传至上海阿里云」：
+
+```powershell
+# 预览将执行的命令与自动解析的版本/更新日志（不改动任何文件）
+.\scripts\publish-release.ps1 -DryRun
+
+# 仅本地生成 .meta.js、清单与签名校验，不上传服务器
+.\scripts\publish-release.ps1 -SkipDeploy
+
+# 完整发版（默认从 README.md 更新历史自动读取当前版本说明，也可手动覆盖）
+.\scripts\publish-release.ps1 -Changelog "优化顶部信息栏与缓存同步"
+```
+
+- 常用参数：`-KeyPath`（私钥路径）、`-DataDir`（共享发布目录，默认同级 `..\上海Aliyun在线更新服务\local-data`）、`-SkipTests`、`-SkipDeploy`、`-DryRun`。
+- 首次发版前需先在同级 `上海Aliyun在线更新服务` 仓库编译 `bin\srelm-release.exe` 并生成 Ed25519 密钥对（如 `.\bin\srelm-release.exe keygen --key-id srelm-ed25519-2026-01 --out-dir keys`）。
 
 ## 缓存服务部署
 
@@ -120,6 +138,7 @@ Tampermonkey 菜单中：
 
 | 版本 | 说明 |
 | --- | --- |
+| 1.3.5 | 接入上海阿里云统一在线更新服务（`update.srelm.cn`），补充 `@updateURL` / `@downloadURL` 支持 Tampermonkey 自动热更新及一键发版脚本 |
 | 1.3.4 | 顶部公会信息并入右侧状态组，与签约、繁星和缓存时间对齐，减少第二行中的悬空感 |
 | 1.3.3 | 公会查询优先使用 B 站官方房间接口获取主播 UID，Laplace 房间信息仅作兜底，避免登录用户 UID 污染所有房间 |
 | 1.3.2 | 公会查询改用房间信息接口获取主播 UID，修复所有房间误用当前登录用户公会的问题 |
