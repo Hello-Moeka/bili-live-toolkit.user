@@ -1,5 +1,9 @@
 # 定时刷新最早 500 条缓存数据 — 设计文档
 
+> [!NOTE]
+> **当前状态：设计草案（尚未合入运行代码）**  
+> 当前仓库中的 [`server/index.js`](../../../server/index.js) 与 [`server/db.js`](../../../server/db.js) 尚未实现本文档所述的 `getOldestRoomIds`、`refreshOldestCache` 及每日 `23:40 (UTC+8)` 定时刷新逻辑，请勿将本设计当作已上线行为。
+
 ## 目的
 
 缓存服务每天 UTC+8 23:40 自动重新查询 B站 API，刷新 `updated` 最早的 500 条缓存记录，保证缓存数据不会无限老化。无需人工干预、无需前端改动。
